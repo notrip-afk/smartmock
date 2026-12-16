@@ -1,0 +1,8 @@
+prune .github
+prune .pytest_cache
+prune .venv-test
+prune build
+prune dist
+prune tests
+global-exclude *.py[cod]
+global-exclude __pycache__

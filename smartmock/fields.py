@@ -1,7 +1,8 @@
 
 from copy import deepcopy
 from dataclasses import MISSING, field
-from numbers import Real
+from math import isfinite
+from numbers import Rational, Real
 from typing import Any, Callable, Iterable
 
 
@@ -20,15 +21,15 @@ def Field(
 ):
     """Configure smartmock generation for a dataclass field."""
 
-    if min is not None and (
-        not isinstance(min, Real) or isinstance(min, bool)
-    ):
-        raise TypeError("min must be a number")
+    for name, value in (("min", min), ("max", max)):
+        if value is None:
+            continue
 
-    if max is not None and (
-        not isinstance(max, Real) or isinstance(max, bool)
-    ):
-        raise TypeError("max must be a number")
+        if not isinstance(value, Real) or isinstance(value, bool):
+            raise TypeError(f"{name} must be a number")
+
+        if not isinstance(value, Rational) and not isfinite(value):
+            raise ValueError(f"{name} must be finite")
 
     if min is not None and max is not None and min > max:
         raise ValueError("min cannot be greater than max")

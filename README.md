@@ -1,29 +1,34 @@
 
 # smartmock
 
-**Type-aware mock data generation for Python dataclasses.**
+**Type-aware test data generation for Python dataclasses and `TypedDict`.**
 
-`smartmock` automatically generates realistic mock data based on Python type annotations and field names. It is designed to simplify testing, prototyping, and database seeding.
+`smartmock` generates test data from Python annotations and field names. It
+supports dataclasses, `TypedDict`, custom strategies, seeded batches, and
+optional Faker-backed strings.
 
 ## Features
 
-- Automatic mock generation for Python dataclasses.
+- Automatic mock generation for dataclasses and `TypedDict`.
 - Type-aware generation for common Python types.
+- Batch generation with one reproducible RNG per call.
 - Smart field-name recognition (`name`, `email`, `age`, `id`).
+- Optional Faker-backed generation for common personal and contact fields.
 - Reproducible results with a random seed.
 - Support for nested dataclasses.
 - Support for collections: `list`, `dict`, `set`, and `tuple`.
 - Support for `UUID` and `Enum`.
+- Support for `datetime.date`, `datetime.datetime`, and `datetime.time`.
 - Support for `bytes`, `Literal`, `Union`, and optional types.
 - Field constraints using `Field`.
 - Field constraints using `typing.Annotated`.
 - Extensible field- and type-specific generation strategies.
-- No runtime dependencies.
+- No required third-party runtime dependencies.
 
 ## Requirements
 
 - Python 3.10+
-- No third-party runtime dependencies.
+- No required third-party runtime dependencies. Faker is optional.
 
 ## Installation
 
@@ -44,6 +49,18 @@ For development:
 
 ```bash
 python -m pip install -e ".[dev]"
+```
+
+For optional Faker-backed values:
+
+```bash
+python -m pip install "smartmock[faker]"
+```
+
+When installing from the cloned repository, use:
+
+```bash
+python -m pip install ".[faker]"
 ```
 
 ## Quick Start
@@ -81,6 +98,89 @@ User(
 ```
 
 Generated values are randomized, so your output will differ.
+
+## Batch Generation
+
+Pass `count` to generate multiple independent instances with one `mock()`
+call. A single seeded random generator is shared across the batch, so repeating
+the call with the same model and seed reproduces the full list:
+
+```python
+users = mock(User, count=10, seed=42)
+assert len(users) == 10
+```
+
+Batch generation also works with `TypedDict`, Faker, nested dataclasses, and
+custom strategies. `count` must be a positive integer; booleans are not
+accepted. The default `count=1` preserves the existing behavior and returns
+one object; `count>1` returns a list.
+
+## TypedDict Values
+
+`mock()` can generate a regular `dict` from a `TypedDict` definition. Required
+keys are always generated; each optional key is included with a seeded 50%
+chance. `total=False`, `Required`, `NotRequired`, inherited fields, and nested
+TypedDict values are supported:
+
+```python
+import sys
+from typing import TypedDict
+
+if sys.version_info >= (3, 11):
+    from typing import NotRequired, Required
+else:
+    from typing_extensions import NotRequired, Required
+
+from smartmock import mock
+
+
+class Address(TypedDict):
+    city: str
+
+
+class User(TypedDict, total=False):
+    id: Required[int]
+    name: Required[str]
+    email: NotRequired[str]
+    address: NotRequired[Address]
+
+
+user = mock(User, seed=42)
+```
+
+`Optional[T]` describes a value that may be `None`; it does not make the key
+optional. Recursive dataclass and TypedDict structures share a 10-level nesting limit.
+The root generated object counts as a level, and exceeding the limit raises
+`ValueError`, including when recursion passes through `Optional`, `Union`, or
+collections. On Python 3.10, import `Required` and `NotRequired` from
+`typing_extensions` if they are unavailable in `typing`; install it separately
+if needed.
+
+## Faker Integration
+
+Install the optional dependency and explicitly enable Faker when generating
+data:
+
+```python
+user = mock(User, seed=42, use_faker=True)
+```
+
+Faker is used for generated, unconstrained string fields named `name`,
+`first_name`, `last_name`, `email`, `address`, `city`, `country`, `phone`,
+`company`, `job`, or `username`. Other field names and non-string fields use
+smartmock's normal generation. Explicit `Field` values and length-constrained
+strings keep their existing behavior. Field-specific and type-wide user
+strategies take precedence for these Faker-backed fields.
+
+Faker is not imported unless one of these fields is generated with
+`use_faker=True`. Without the extra, normal imports and default generation
+continue to work as before. If Faker mode reaches a supported field without
+Faker installed, smartmock raises an `ImportError` with the installation
+command. Installing Faker does not change default generation; opt in with
+`use_faker=True`.
+
+Faker-backed generation uses the supplied seed. Reproducibility is expected
+for the same model, seed, and Faker version.
 
 ## Reproducible Data
 
@@ -130,6 +230,14 @@ product = mock(Product, seed=42)
 
 Only one of `choices`, `default`, or `factory` can be specified.
 
+`min` and `max` apply only to `int` and `float` values; numeric bounds must be
+finite. One-sided bounds are supported. Fractional bounds for integer fields
+are rounded inward (`ceil(min)` and `floor(max)`); if no integer satisfies the
+range, generation raises `ValueError`. Length constraints apply to strings and
+supported collections. For sets and dictionaries with known finite element or
+key types (`bool`, `Literal`, or `Enum`), the generated size is capped by that
+cardinality; an impossible explicit `min_length` raises `ValueError`.
+
 ## Annotated Types
 
 You can also configure fields using `typing.Annotated`:
@@ -151,6 +259,61 @@ user = mock(User, seed=42)
 ```
 
 Explicit dataclass field configuration takes precedence over `Annotated` configuration.
+
+## Date and Time Types
+
+`date`, `datetime`, and `time` fields are generated through the built-in
+strategies and respect the provided seed:
+
+```python
+from dataclasses import dataclass
+from datetime import date, datetime, time
+
+from smartmock import mock
+
+
+@dataclass
+class Appointment:
+    created_at: datetime
+    event_date: date
+    starts_at: time
+
+
+appointment = mock(Appointment, seed=42)
+```
+
+The built-in `date` and `datetime` strategies generate dates from
+`2000-01-01` through `2027-05-19`, inclusive. Datetimes have one-second
+precision and include the full final day. The built-in `time` strategy covers
+`00:00:00` through `23:59:59.999999`.
+
+Built-in strategies return naive `datetime` and `time` values. Values supplied
+through `Field(default=...)`, `Field(factory=...)`, `Field(choices=...)`, or a
+custom strategy may be timezone-aware.
+
+## Decimal Values
+
+Use `decimal.Decimal` for exact decimal values:
+
+```python
+from dataclasses import dataclass
+from decimal import Decimal
+
+from smartmock import Field, mock
+
+
+@dataclass
+class Invoice:
+    amount: Decimal
+    tax_rate: Decimal = Field(default=Decimal("0.0825"))
+
+
+invoice = mock(Invoice, seed=42)
+```
+
+The built-in strategy generates values from `-999999` through `999999`,
+including zero, with up to four decimal places. It constructs values from
+decimal strings, not binary floating-point numbers.
 
 ## Union and Literal Types
 
@@ -216,6 +379,11 @@ Field-specific custom strategies take precedence over built-in field strategies.
 Built-in field strategies take precedence over type-wide custom strategies,
 which take precedence over built-in type strategies.
 
+Type-wide and field-specific custom strategies also override built-in
+generation for `Enum` subclasses and `uuid.UUID`. `Field(default=...)`,
+`Field(factory=...)`, and `Field(choices=...)` are applied before strategy
+resolution.
+
 ## Nested Dataclasses
 
 Nested dataclasses are generated automatically:
@@ -247,11 +415,13 @@ user = mock(User, seed=42)
 | --- | --- |
 | `int` | Yes |
 | `float` | Yes |
+| `decimal.Decimal` | Yes |
 | `str` | Yes |
 | `bool` | Yes |
 | `bytes` | Yes |
 | `datetime.date` | Yes |
 | `datetime.datetime` | Yes |
+| `datetime.time` | Yes |
 | `uuid.UUID` | Yes |
 | `Enum` | Yes |
 | `Literal[...]` | Yes |
@@ -260,19 +430,24 @@ user = mock(User, seed=42)
 | `dict[K, V]` | Yes |
 | `set[T]` | Yes |
 | `tuple[T, ...]` | Yes |
+| `tuple[T1, T2, ...]` | Yes |
 | `Union[T1, T2, ...]` / `T1 | T2` | Yes |
 | `Optional[T]` / `T | None` | Yes |
 | `Annotated[T, ...]` | Yes |
 | `None` | Yes |
+| `TypedDict` | Yes; returns a regular `dict` |
 
 Unsupported or unresolved types raise errors rather than being silently converted.
 
 ## Limitations
 
-- Only dataclass classes are accepted by `mock()`.
+- `mock()` accepts dataclass and `TypedDict` classes.
 - Collection types must specify their element types.
 - Dictionary keys and set elements must be hashable.
-- Sets and dictionaries require unique generated values or keys.
+- Sets and dictionaries require unique generated values or keys; if a finite
+  cardinality is known, it limits their maximum generated size.
+- Recursive dataclass and `TypedDict` generation stops at 10 nested object
+  levels, counting the root.
 - Fixed-length tuples follow their type annotations.
 - `init=False` dataclass fields are left to the dataclass implementation and its `__post_init__` method.
 - Not every type from the Python typing system is supported.

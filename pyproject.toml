@@ -5,8 +5,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "smartmock"
-version = "0.1.1"
-description = "Type-aware mock data generation for Python dataclasses with field constraints and custom strategies"
+version = "0.2.0"
+description = "Type-annotated test data generation for dataclasses and TypedDict, with constraints, strategies, and optional Faker"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -37,6 +37,10 @@ dev = [
     "pytest>=8.0",
     "build>=1.2",
     "twine>=5.0",
+    "typing_extensions>=4.0; python_version < '3.11'",
+]
+faker = [
+    "Faker>=20.0",
 ]
 
 [project.urls]

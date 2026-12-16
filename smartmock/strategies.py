@@ -3,8 +3,16 @@ import random
 import string
 import uuid
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from importlib import import_module
 from typing import Any
+
+
+_DATE_RANGE_DAYS = 10_000
+_SECONDS_PER_DAY = 24 * 60 * 60
+_DECIMAL_MAX_COEFFICIENT = 999_999
+_DECIMAL_MAX_SCALE = 4
 
 
 def get_rng(rng=None):
@@ -29,6 +37,15 @@ class FloatStrategy(Strategy):
     def generate(self, rng=None) -> float:
         rng = get_rng(rng)
         return round(rng.uniform(1, 1000), 2)
+
+
+class DecimalStrategy(Strategy):
+    def generate(self, rng=None) -> Decimal:
+        rng = get_rng(rng)
+        sign = rng.choice((-1, 0, 1))
+        coefficient = rng.randint(1, _DECIMAL_MAX_COEFFICIENT)
+        scale = rng.randint(0, _DECIMAL_MAX_SCALE)
+        return Decimal(f"{sign * coefficient}e-{scale}")
 
 
 class StrStrategy(Strategy):
@@ -77,6 +94,28 @@ class EmailStrategy(Strategy):
         return f"{username}@{rng.choice(domains)}"
 
 
+class FakerStrategy(Strategy):
+    def __init__(self, provider: str) -> None:
+        self.provider = provider
+
+    def generate(self, rng=None) -> str:
+        try:
+            faker_class = getattr(import_module("faker"), "Faker")
+        except ModuleNotFoundError as exc:
+            if exc.name != "faker":
+                raise
+
+            raise ImportError(
+                "Faker support requires the optional dependency. "
+                "Install it with `pip install smartmock[faker]`."
+            ) from exc
+
+        rng = get_rng(rng)
+        faker = faker_class()
+        faker.seed_instance(rng.getrandbits(64))
+        return getattr(faker, self.provider)()
+
+
 class AgeStrategy(Strategy):
     def generate(self, rng=None) -> int:
         rng = get_rng(rng)
@@ -102,20 +141,46 @@ class DateStrategy(Strategy):
     def generate(self, rng=None) -> date:
         rng = get_rng(rng)
         start = date(2000, 1, 1)
-        return start + timedelta(days=rng.randint(0, 10000))
+        return start + timedelta(days=rng.randint(0, _DATE_RANGE_DAYS))
 
 
 class DateTimeStrategy(Strategy):
     def generate(self, rng=None) -> datetime:
         rng = get_rng(rng)
         start = datetime(2000, 1, 1)
+        max_seconds = (_DATE_RANGE_DAYS + 1) * _SECONDS_PER_DAY - 1
         return start + timedelta(
-            seconds=rng.randint(0, 315360000)
+            seconds=rng.randint(0, max_seconds)
+        )
+
+
+class TimeStrategy(Strategy):
+    def generate(self, rng=None) -> time:
+        rng = get_rng(rng)
+        return time(
+            hour=rng.randrange(24),
+            minute=rng.randrange(60),
+            second=rng.randrange(60),
+            microsecond=rng.randrange(1_000_000),
         )
 
 
 class StrategyResolver:
     """Resolve built-in and user-defined generation strategies."""
+
+    FAKER_FIELD_STRATEGIES = {
+        "name": "name",
+        "first_name": "first_name",
+        "last_name": "last_name",
+        "email": "email",
+        "address": "address",
+        "city": "city",
+        "country": "country",
+        "phone": "phone_number",
+        "company": "company",
+        "job": "job",
+        "username": "user_name",
+    }
 
     FIELD_STRATEGIES = {
         "name": (str, NameStrategy),
@@ -127,11 +192,13 @@ class StrategyResolver:
     TYPE_STRATEGIES = {
         int: IntStrategy,
         float: FloatStrategy,
+        Decimal: DecimalStrategy,
         str: StrStrategy,
         bool: BoolStrategy,
         bytes: BytesStrategy,
         date: DateStrategy,
         datetime: DateTimeStrategy,
+        time: TimeStrategy,
     }
 
     CUSTOM_FIELD_STRATEGIES = {}
@@ -209,8 +276,36 @@ class StrategyResolver:
         )
 
     @classmethod
-    def resolve(cls, field_name: str, field_type: type) -> Strategy:
+    def _resolve_custom_strategy(
+        cls,
+        field_name: str,
+        field_type: type,
+    ) -> Strategy | None:
+        normalized_name = field_name.lower()
+        custom_field_strategy = cls.CUSTOM_FIELD_STRATEGIES.get(
+            (normalized_name, field_type)
+        )
+        if custom_field_strategy is not None:
+            return custom_field_strategy()
+
+        custom_type_strategy = cls.CUSTOM_TYPE_STRATEGIES.get(field_type)
+        if custom_type_strategy is not None:
+            return custom_type_strategy()
+
+        return None
+
+    @classmethod
+    def resolve(
+        cls,
+        field_name: str,
+        field_type: type,
+        *,
+        use_faker: bool = False,
+    ) -> Strategy:
         """Resolve a strategy based on field name and Python type."""
+
+        if not isinstance(use_faker, bool):
+            raise TypeError("use_faker must be a bool")
 
         normalized_name = field_name.lower()
 
@@ -221,6 +316,22 @@ class StrategyResolver:
 
         if custom_field_strategy is not None:
             return custom_field_strategy()
+
+        faker_provider = (
+            cls.FAKER_FIELD_STRATEGIES.get(normalized_name)
+            if use_faker and field_type is str
+            else None
+        )
+
+        if faker_provider is not None:
+            custom_type_strategy = cls.CUSTOM_TYPE_STRATEGIES.get(
+                field_type
+            )
+
+            if custom_type_strategy is not None:
+                return custom_type_strategy()
+
+            return FakerStrategy(faker_provider)
 
         # 2. Built-in strategy for a specific field.
         named_strategy = cls.FIELD_STRATEGIES.get(normalized_name)

@@ -7,7 +7,7 @@ on:
 
 jobs:
   test:
-    name: Python ${{ matrix.python-version }}
+    name: Python ${{ matrix.python-version }} without Faker
 
     runs-on: ubuntu-latest
 
@@ -32,3 +32,133 @@ jobs:
 
       - name: Run tests
         run: python -m pytest -v
+
+  test-faker:
+    name: Python 3.13 with Faker 40.69.0
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,faker]" "Faker==40.69.0"
+
+      - name: Run tests with Faker
+        run: python -m pytest -v
+
+  build:
+    name: Build and verify distributions
+
+    runs-on: ubuntu-latest
+
+    env:
+      DIST_DIR: ${{ runner.temp }}/smartmock-dist
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Build wheel and source distribution
+        run: |
+          mkdir -p "$DIST_DIR"
+          python -m build --wheel --sdist --outdir "$DIST_DIR"
+
+      - name: Verify distribution contents and metadata
+        run: |
+          python - <<'PY'
+          import email
+          import os
+          import tarfile
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          dist_dir = Path(os.environ["DIST_DIR"])
+          wheels = list(dist_dir.glob("*.whl"))
+          sdists = list(dist_dir.glob("*.tar.gz"))
+          assert len(wheels) == 1, wheels
+          assert len(sdists) == 1, sdists
+
+          excluded_parts = {
+              ".git",
+              ".github",
+              ".pytest_cache",
+              ".venv-test",
+              "__pycache__",
+              "build",
+              "dist",
+              "tests",
+          }
+
+          def verify_paths(names):
+              for name in names:
+                  parts = PurePosixPath(name).parts
+                  assert not excluded_parts.intersection(parts), name
+                  assert not name.endswith(".pyc"), name
+
+          with zipfile.ZipFile(wheels[0]) as wheel:
+              names = wheel.namelist()
+              verify_paths(names)
+              assert "smartmock/__init__.py" in names
+              metadata_path = next(
+                  name for name in names
+                  if name.endswith(".dist-info/METADATA")
+              )
+              metadata = email.message_from_bytes(
+                  wheel.read(metadata_path)
+              )
+              assert metadata["Name"] == "smartmock"
+              assert metadata["Version"] == "0.2.0"
+              assert metadata["Requires-Python"] == ">=3.10"
+              assert "faker" in {
+                  extra.lower()
+                  for extra in metadata.get_all("Provides-Extra", [])
+              }
+
+          with tarfile.open(sdists[0], "r:gz") as sdist:
+              members = sdist.getmembers()
+              names = [member.name for member in members]
+              verify_paths(names)
+              assert any(name.endswith("/README.md") for name in names)
+              assert any(name.endswith("/pyproject.toml") for name in names)
+              assert any(name.endswith("/LICENSE") for name in names)
+              assert any(
+                  name.endswith("/smartmock/__init__.py")
+                  for name in names
+              )
+              metadata_member = next(
+                  member for member in members
+                  if member.name.endswith("/PKG-INFO")
+              )
+              metadata = email.message_from_bytes(
+                  sdist.extractfile(metadata_member).read()
+              )
+              assert metadata["Name"] == "smartmock"
+              assert metadata["Version"] == "0.2.0"
+              assert metadata["Requires-Python"] == ">=3.10"
+              assert "faker" in {
+                  extra.lower()
+                  for extra in metadata.get_all("Provides-Extra", [])
+              }
+          PY
+
+      - name: Check distribution metadata
+        run: python -m twine check "$DIST_DIR"/*
