@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import pytest
@@ -168,6 +168,15 @@ def test_same_seed_produces_same_data():
     user2 = mock(User, seed=42)
 
     assert user1 == user2
+
+
+def test_seeded_calls_are_independent_of_other_calls():
+    expected = mock(User, seed=42)
+    mock(User)
+    mock(User, seed=123)
+    actual = mock(User, seed=42)
+
+    assert actual == expected
 
 
 def test_different_seeds_produce_different_data():
@@ -446,3 +455,331 @@ def test_init_false_field_is_not_passed_to_constructor():
 
     assert isinstance(result.name, str)
     assert result.internal_id == 100
+
+
+from typing import Optional, Union
+
+
+def test_union_with_multiple_types():
+    @dataclass
+    class Model:
+        value: int | str
+
+    result = mock(Model, seed=42)
+
+    assert isinstance(result.value, (int, str))
+
+
+def test_union_with_three_types():
+    @dataclass
+    class Model:
+        value: int | str | bool
+
+    result = mock(Model, seed=42)
+
+    assert type(result.value) in (int, str, bool)
+
+
+def test_typing_union_is_supported():
+    @dataclass
+    class Model:
+        value: Union[int, str, float]
+
+    result = mock(Model, seed=42)
+
+    assert type(result.value) in (int, str, float)
+
+
+def test_optional_union_with_multiple_types():
+    @dataclass
+    class Model:
+        value: int | str | None
+
+    result = mock(Model, seed=42)
+
+    assert result.value is None or type(result.value) in (int, str)
+
+
+def test_union_inside_list():
+    @dataclass
+    class Model:
+        values: list[int | str]
+
+    result = mock(Model, seed=42)
+
+    assert result.values
+    assert all(
+        type(value) in (int, str)
+        for value in result.values
+    )
+
+
+def test_union_seed_reproducibility():
+    @dataclass
+    class Model:
+        value: int | str | float
+
+    result1 = mock(Model, seed=42)
+    result2 = mock(Model, seed=42)
+
+    assert result1 == result2
+
+
+def test_optional_union_preserves_none_probability():
+    @dataclass
+    class Model:
+        value: int | str | None
+
+    none_count = sum(
+        mock(Model, seed=seed).value is None
+        for seed in range(1000)
+    )
+
+    assert 100 <= none_count <= 300
+
+
+@pytest.mark.parametrize(
+    "invalid_seed",
+    [
+        True,
+        False,
+        3.14,
+        "42",
+        [],
+        {},
+    ],
+)
+def test_mock_rejects_invalid_seed(invalid_seed):
+    @dataclass
+    class Model:
+        value: int
+
+    with pytest.raises(
+        TypeError,
+        match="seed must be an integer or None",
+    ):
+        mock(Model, seed=invalid_seed)
+
+
+def test_mock_accepts_none_seed():
+    @dataclass
+    class Model:
+        value: int
+
+    result = mock(Model, seed=None)
+
+    assert isinstance(result.value, int)
+
+
+def test_mock_accepts_integer_seed():
+    @dataclass
+    class Model:
+        value: int
+
+    result = mock(Model, seed=42)
+
+    assert isinstance(result.value, int)
+
+
+def test_field_rejects_numeric_constraints_for_string():
+    @dataclass
+    class Model:
+        name: str = Field(min=10)
+
+    with pytest.raises(TypeError, match="min/max constraints"):
+        mock(Model)
+
+
+def test_field_rejects_length_constraints_for_integer():
+    @dataclass
+    class Model:
+        age: int = Field(min_length=2)
+
+    with pytest.raises(TypeError, match="min_length/max_length"):
+        mock(Model)
+
+
+def test_field_accepts_numeric_constraints_for_integer():
+    @dataclass
+    class Model:
+        age: int = Field(min=18, max=90)
+
+    result = mock(Model, seed=42)
+
+    assert 18 <= result.age <= 90
+
+
+def test_field_accepts_length_constraints_for_string():
+    @dataclass
+    class Model:
+        name: str = Field(min_length=3, max_length=10)
+
+    result = mock(Model, seed=42)
+
+    assert 3 <= len(result.name) <= 10
+
+
+def test_field_accepts_length_constraints_for_list():
+    @dataclass
+    class Model:
+        values: list[int] = Field(min_length=2, max_length=5)
+
+    result = mock(Model, seed=42)
+
+    assert 2 <= len(result.values) <= 5
+
+
+def test_field_rejects_numeric_constraints_for_union_with_string():
+    @dataclass
+    class Model:
+        value: int | str = Field(min=10)
+
+    with pytest.raises(TypeError, match="min/max constraints"):
+        mock(Model)
+
+
+def test_field_rejects_constraints_even_with_default():
+    @dataclass
+    class Model:
+        name: str = Field(min=10, default="Alex")
+
+    with pytest.raises(TypeError, match="min/max constraints"):
+        mock(Model)
+
+
+def test_bytes_generation_is_seed_reproducible():
+    @dataclass
+    class Model:
+        value: bytes
+
+    result1 = mock(Model, seed=42)
+    result2 = mock(Model, seed=42)
+
+    assert isinstance(result1.value, bytes)
+    assert len(result1.value) == 10
+    assert result1 == result2
+
+
+def test_explicit_none_generation():
+    @dataclass
+    class Model:
+        value: None
+
+    result = mock(Model, seed=42)
+
+    assert result.value is None
+
+
+def test_literal_generation_returns_an_allowed_value():
+    @dataclass
+    class Model:
+        value: Literal["ready", 42, False]
+
+    result = mock(Model, seed=42)
+    repeated_result = mock(Model, seed=42)
+
+    assert result.value in ("ready", 42, False)
+    assert type(result.value) in (str, int, bool)
+    assert result == repeated_result
+
+
+def test_heterogeneous_tuple_generation():
+    @dataclass
+    class Model:
+        value: tuple[int, str, bool]
+
+    result = mock(Model, seed=42)
+
+    assert type(result.value[0]) is int
+    assert isinstance(result.value[1], str)
+    assert isinstance(result.value[2], bool)
+
+
+def test_typing_optional_generates_none_or_inner_type():
+    @dataclass
+    class Model:
+        value: Optional[int]
+
+    values = [
+        mock(Model, seed=seed).value
+        for seed in range(100)
+    ]
+
+    assert any(value is None for value in values)
+    assert any(type(value) is int for value in values)
+    assert all(value is None or type(value) is int for value in values)
+
+
+def test_nested_union_generates_a_member_type():
+    @dataclass
+    class Model:
+        value: Union[int, Union[str, float]]
+
+    values = [
+        mock(Model, seed=seed).value
+        for seed in range(100)
+    ]
+
+    assert all(type(value) in (int, str, float) for value in values)
+
+
+def test_annotated_optional_and_field_override():
+    @dataclass
+    class Model:
+        annotated_value: Annotated[
+            Optional[int],
+            Field(min=10, max=10),
+        ]
+        overridden_value: Annotated[
+            Optional[int],
+            Field(min=10, max=10),
+        ] = Field(min=40, max=40)
+
+    results = [
+        mock(Model, seed=seed)
+        for seed in range(100)
+    ]
+
+    assert all(
+        result.annotated_value is None
+        or result.annotated_value == 10
+        for result in results
+    )
+    assert all(
+        result.overridden_value is None
+        or result.overridden_value == 40
+        for result in results
+    )
+    assert any(result.annotated_value == 10 for result in results)
+    assert any(result.overridden_value == 40 for result in results)
+
+
+def test_numeric_and_length_constraints_apply_to_union_members():
+    @dataclass
+    class Model:
+        number: Optional[Union[int, float]] = Field(
+            min=7,
+            max=7,
+        )
+        sized: Optional[Union[str, list[int]]] = Field(
+            min_length=4,
+            max_length=4,
+        )
+
+    results = [
+        mock(Model, seed=seed)
+        for seed in range(100)
+    ]
+
+    assert all(
+        result.number is None
+        or (
+            type(result.number) in (int, float)
+            and result.number == 7
+        )
+        for result in results
+    )
+    assert all(
+        result.sized is None or len(result.sized) == 4
+        for result in results
+    )

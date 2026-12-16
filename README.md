@@ -14,8 +14,10 @@
 - Support for nested dataclasses.
 - Support for collections: `list`, `dict`, `set`, and `tuple`.
 - Support for `UUID` and `Enum`.
+- Support for `bytes`, `Literal`, `Union`, and optional types.
 - Field constraints using `Field`.
 - Field constraints using `typing.Annotated`.
+- Extensible field- and type-specific generation strategies.
 - No runtime dependencies.
 
 ## Requirements
@@ -150,6 +152,70 @@ user = mock(User, seed=42)
 
 Explicit dataclass field configuration takes precedence over `Annotated` configuration.
 
+## Union and Literal Types
+
+Union annotations generate a value from one of their supported member types.
+Optional annotations may also generate `None`. `Literal` annotations generate
+one of their declared values:
+
+```python
+from dataclasses import dataclass
+from typing import Literal, Optional, Union
+
+from smartmock import mock
+
+
+@dataclass
+class Event:
+    value: Union[int, str]
+    retry_count: Optional[int]
+    status: Literal["queued", "sent"]
+
+
+event = mock(Event, seed=42)
+```
+
+The same annotations can use the `|` syntax on Python 3.10 and newer, for
+example `int | str` and `int | None`.
+
+## Custom Strategies
+
+Subclass `Strategy` and register it with `StrategyResolver`. A strategy can be
+registered for every field of a type or for one field name and type:
+
+```python
+from dataclasses import dataclass
+
+from smartmock import StrategyResolver, mock
+from smartmock.strategies import Strategy
+
+
+class PhoneStrategy(Strategy):
+    def generate(self, rng=None) -> str:
+        return "+1-555-0100"
+
+
+@dataclass
+class Contact:
+    phone: str
+
+
+StrategyResolver.register(
+    str,
+    PhoneStrategy,
+    field_name="phone",
+)
+
+try:
+    contact = mock(Contact, seed=42)
+finally:
+    StrategyResolver.unregister(str, field_name="phone")
+```
+
+Field-specific custom strategies take precedence over built-in field strategies.
+Built-in field strategies take precedence over type-wide custom strategies,
+which take precedence over built-in type strategies.
+
 ## Nested Dataclasses
 
 Nested dataclasses are generated automatically:
@@ -183,17 +249,21 @@ user = mock(User, seed=42)
 | `float` | Yes |
 | `str` | Yes |
 | `bool` | Yes |
+| `bytes` | Yes |
 | `datetime.date` | Yes |
 | `datetime.datetime` | Yes |
 | `uuid.UUID` | Yes |
 | `Enum` | Yes |
+| `Literal[...]` | Yes |
 | Nested dataclasses | Yes |
 | `list[T]` | Yes |
 | `dict[K, V]` | Yes |
 | `set[T]` | Yes |
 | `tuple[T, ...]` | Yes |
+| `Union[T1, T2, ...]` / `T1 | T2` | Yes |
 | `Optional[T]` / `T | None` | Yes |
 | `Annotated[T, ...]` | Yes |
+| `None` | Yes |
 
 Unsupported or unresolved types raise errors rather than being silently converted.
 

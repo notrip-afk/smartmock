@@ -5,8 +5,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "smartmock"
-version = "0.1.0"
-description = "Type-aware mock data generation for Python dataclasses"
+version = "0.1.1"
+description = "Type-aware mock data generation for Python dataclasses with field constraints and custom strategies"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

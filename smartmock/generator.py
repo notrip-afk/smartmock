@@ -7,7 +7,7 @@ import uuid
 from copy import deepcopy
 from dataclasses import Field as DataclassField, fields, is_dataclass
 from enum import Enum
-from typing import Annotated, Any, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 from uuid import UUID
 
 from smartmock.fields import get_field_config
@@ -49,6 +49,74 @@ def _unwrap_annotated(field_type: Any) -> tuple[Any, dict]:
     return field_type, config
 
 
+def _validate_field_config(field_name: str, field_type: Any, config: dict):
+    """Validate Field constraints against the annotated Python type."""
+
+    numeric_constraints = {
+        name
+        for name in ("min", "max")
+        if config.get(name) is not None
+    }
+    length_constraints = {
+        name
+        for name in ("min_length", "max_length")
+        if config.get(name) is not None
+    }
+
+    if not numeric_constraints and not length_constraints:
+        return
+
+    origin = get_origin(field_type)
+    args = get_args(field_type)
+
+    if origin in (Union, types.UnionType):
+        field_types = [
+            arg for arg in args
+            if arg is not type(None)
+        ]
+    else:
+        field_types = [field_type]
+
+    if not field_types:
+        raise TypeError(
+            f"Field '{field_name}' has no compatible type"
+        )
+
+    for item_type in field_types:
+        item_type, _ = _unwrap_annotated(item_type)
+        item_origin = get_origin(item_type)
+
+        if numeric_constraints:
+            if item_type not in (int, float):
+                raise TypeError(
+                    f"Field '{field_name}': min/max constraints "
+                    f"require int or float, got {item_type!r}"
+                )
+
+        if length_constraints:
+            supported_length_types = (
+                str,
+                list,
+                dict,
+                tuple,
+                set,
+            )
+
+            if (
+                item_type not in supported_length_types
+                and item_origin not in (
+                    list,
+                    dict,
+                    tuple,
+                    set,
+                )
+            ):
+                raise TypeError(
+                    f"Field '{field_name}': min_length/max_length "
+                    f"constraints are not supported for {item_type!r}"
+                )
+
+
 def _generate_constrained_number(
     field_type: type,
     config: dict,
@@ -88,6 +156,8 @@ def generate_value(
     field_type, annotated_config = _unwrap_annotated(field_type)
     config = {**annotated_config, **(config or {})}
 
+    _validate_field_config(field_name, field_type, config)
+
     if "default" in config:
         return deepcopy(config["default"])
 
@@ -100,23 +170,35 @@ def generate_value(
     origin = get_origin(field_type)
     args = get_args(field_type)
 
-    if origin in (Union, types.UnionType) and type(None) in args:
-        if rng.random() < 0.2:
-            return None
+    if field_type is type(None):
+        return None
 
+    if origin is Literal:
+        if not args:
+            raise TypeError("Literal must contain at least one value")
+
+        return rng.choice(args)
+
+    if origin in (Union, types.UnionType):
         non_none_types = [
             arg for arg in args
             if arg is not type(None)
         ]
 
-        if len(non_none_types) != 1:
+        if len(non_none_types) < len(args):
+            if rng.random() < 0.2:
+                return None
+
+        if not non_none_types:
             raise TypeError(
-                f"Unsupported Optional: {field_type}"
+                f"Union must contain at least one non-None type: {field_type}"
             )
+
+        selected_type = rng.choice(non_none_types)
 
         return generate_value(
             field_name,
-            non_none_types[0],
+            selected_type,
             rng,
             config,
         )
@@ -278,6 +360,11 @@ def mock(
     if not isinstance(cls, type) or not is_dataclass(cls):
         raise TypeError("mock() expects a dataclass class")
 
+    if seed is not None and (
+        not isinstance(seed, int) or isinstance(seed, bool)
+    ):
+        raise TypeError("seed must be an integer or None")
+
     if _rng is not None and seed is not None:
         raise ValueError("Cannot specify seed together with internal RNG")
 
@@ -287,8 +374,6 @@ def mock(
     values = {}
 
     for dataclass_field in fields(cls):
-        # init=False fields are managed by the dataclass itself.
-        # They may have defaults or be initialized in __post_init__.
         if not dataclass_field.init:
             continue
 

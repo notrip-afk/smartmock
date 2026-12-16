@@ -43,6 +43,12 @@ class BoolStrategy(Strategy):
         return rng.choice([True, False])
 
 
+class BytesStrategy(Strategy):
+    def generate(self, rng=None) -> bytes:
+        rng = get_rng(rng)
+        return rng.randbytes(10)
+
+
 class NameStrategy(Strategy):
     def generate(self, rng=None) -> str:
         rng = get_rng(rng)
@@ -109,7 +115,7 @@ class DateTimeStrategy(Strategy):
 
 
 class StrategyResolver:
-    """Resolve a strategy based on field name and Python type."""
+    """Resolve built-in and user-defined generation strategies."""
 
     FIELD_STRATEGIES = {
         "name": (str, NameStrategy),
@@ -123,14 +129,100 @@ class StrategyResolver:
         float: FloatStrategy,
         str: StrStrategy,
         bool: BoolStrategy,
+        bytes: BytesStrategy,
         date: DateStrategy,
         datetime: DateTimeStrategy,
     }
 
+    CUSTOM_FIELD_STRATEGIES = {}
+    CUSTOM_TYPE_STRATEGIES = {}
+
+    @classmethod
+    def register(
+        cls,
+        field_type: type,
+        strategy_class: type[Strategy],
+        *,
+        field_name: str | None = None,
+    ) -> None:
+        """
+        Register a custom strategy.
+
+        If field_name is provided, the strategy applies only
+        to that field name and type.
+
+        Otherwise, the strategy applies to every field
+        with the specified type.
+        """
+
+        if not isinstance(field_type, type):
+            raise TypeError("field_type must be a type")
+
+        if (
+            not isinstance(strategy_class, type)
+            or not issubclass(strategy_class, Strategy)
+            or strategy_class is Strategy
+        ):
+            raise TypeError(
+                "strategy_class must be a subclass of Strategy"
+            )
+
+        if field_name is not None:
+            if not isinstance(field_name, str):
+                raise TypeError("field_name must be a string")
+
+            if not field_name.strip():
+                raise ValueError("field_name cannot be empty")
+
+            key = (field_name.lower(), field_type)
+            cls.CUSTOM_FIELD_STRATEGIES[key] = strategy_class
+            return
+
+        cls.CUSTOM_TYPE_STRATEGIES[field_type] = strategy_class
+
+    @classmethod
+    def unregister(
+        cls,
+        field_type: type,
+        *,
+        field_name: str | None = None,
+    ) -> bool:
+        """Remove a previously registered custom strategy."""
+
+        if not isinstance(field_type, type):
+            raise TypeError("field_type must be a type")
+
+        if field_name is not None:
+            if not isinstance(field_name, str):
+                raise TypeError("field_name must be a string")
+
+            key = (field_name.lower(), field_type)
+
+            return (
+                cls.CUSTOM_FIELD_STRATEGIES.pop(key, None)
+                is not None
+            )
+
+        return (
+            cls.CUSTOM_TYPE_STRATEGIES.pop(field_type, None)
+            is not None
+        )
+
     @classmethod
     def resolve(cls, field_name: str, field_type: type) -> Strategy:
+        """Resolve a strategy based on field name and Python type."""
+
         normalized_name = field_name.lower()
 
+        # 1. Custom strategy for a specific field.
+        custom_field_strategy = cls.CUSTOM_FIELD_STRATEGIES.get(
+            (normalized_name, field_type)
+        )
+
+        if custom_field_strategy is not None:
+            return custom_field_strategy()
+
+        # 2. Built-in strategy for a specific field.
         named_strategy = cls.FIELD_STRATEGIES.get(normalized_name)
 
         if named_strategy is not None:
@@ -139,6 +231,15 @@ class StrategyResolver:
             if field_type is expected_type:
                 return strategy_class()
 
+        # 3. Custom strategy for the entire type.
+        custom_type_strategy = cls.CUSTOM_TYPE_STRATEGIES.get(
+            field_type
+        )
+
+        if custom_type_strategy is not None:
+            return custom_type_strategy()
+
+        # 4. Built-in strategy for the entire type.
         strategy_class = cls.TYPE_STRATEGIES.get(field_type)
 
         if strategy_class is None:
