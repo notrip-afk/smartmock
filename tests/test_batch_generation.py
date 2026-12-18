@@ -87,10 +87,7 @@ def test_non_integer_count_raises_type_error(count):
 
 def test_batch_uses_one_continuous_rng_for_all_objects():
     expected_rng = random.Random(42)
-    expected = [
-        mock(BatchRecord, _rng=expected_rng)
-        for _ in range(5)
-    ]
+    expected = [mock(BatchRecord, _rng=expected_rng) for _ in range(5)]
 
     result = mock(BatchRecord, count=5, seed=42)
 
@@ -166,8 +163,4 @@ def test_batch_supports_faker():
 
     assert len(result) == 5
     assert result == repeated
-    assert all(
-        isinstance(item.first_name, str)
-        and isinstance(item.email, str)
-        for item in result
-    )
+    assert all(isinstance(item.first_name, str) and isinstance(item.email, str) for item in result)

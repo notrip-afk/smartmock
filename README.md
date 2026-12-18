@@ -1,34 +1,38 @@
 
 # smartmock
 
-**Type-aware test data generation for Python dataclasses and `TypedDict`.**
+**Type-aware test data generation for dataclasses, `TypedDict`, and Pydantic
+v2 models.**
 
 `smartmock` generates test data from Python annotations and field names. It
-supports dataclasses, `TypedDict`, custom strategies, seeded batches, and
-optional Faker-backed strings.
+supports dataclasses, `TypedDict`, optional Pydantic v2 models, custom
+strategies, seeded batches, and optional Faker-backed strings.
 
 ## Features
 
 - Automatic mock generation for dataclasses and `TypedDict`.
+- Optional Pydantic v2 model generation with constraint-aware values.
 - Type-aware generation for common Python types.
 - Batch generation with one reproducible RNG per call.
 - Smart field-name recognition (`name`, `email`, `age`, `id`).
 - Optional Faker-backed generation for common personal and contact fields.
 - Reproducible results with a random seed.
-- Support for nested dataclasses.
-- Support for collections: `list`, `dict`, `set`, and `tuple`.
+- Support for nested dataclasses, `TypedDict`, and Pydantic models.
+- Support for collections: `list`, `dict`, `set`, `frozenset`, and `tuple`.
 - Support for `UUID` and `Enum`.
 - Support for `datetime.date`, `datetime.datetime`, and `datetime.time`.
-- Support for `bytes`, `Literal`, `Union`, and optional types.
+- Support for `bytes`, `bytearray`, `Any`, `Literal`, `Union`, and optional types.
 - Field constraints using `Field`.
 - Field constraints using `typing.Annotated`.
 - Extensible field- and type-specific generation strategies.
-- No required third-party runtime dependencies.
+- No required third-party runtime dependencies; Pydantic and Faker are
+  optional extras.
 
 ## Requirements
 
 - Python 3.10+
-- No required third-party runtime dependencies. Faker is optional.
+- No required third-party runtime dependencies. Pydantic v2 and Faker are
+  optional.
 
 ## Installation
 
@@ -57,10 +61,22 @@ For optional Faker-backed values:
 python -m pip install "smartmock[faker]"
 ```
 
+For Pydantic v2 models:
+
+```bash
+python -m pip install "smartmock[pydantic]"
+```
+
 When installing from the cloned repository, use:
 
 ```bash
 python -m pip install ".[faker]"
+```
+
+From a cloned repository, install Pydantic support with:
+
+```bash
+python -m pip install ".[pydantic]"
 ```
 
 ## Quick Start
@@ -110,10 +126,10 @@ users = mock(User, count=10, seed=42)
 assert len(users) == 10
 ```
 
-Batch generation also works with `TypedDict`, Faker, nested dataclasses, and
-custom strategies. `count` must be a positive integer; booleans are not
-accepted. The default `count=1` preserves the existing behavior and returns
-one object; `count>1` returns a list.
+Batch generation also works with `TypedDict`, Pydantic v2 models, Faker,
+nested models, and custom strategies. `count` must be a positive integer;
+booleans are not accepted. The default `count=1` preserves the existing
+behavior and returns one object; `count>1` returns a list.
 
 ## TypedDict Values
 
@@ -149,10 +165,11 @@ user = mock(User, seed=42)
 ```
 
 `Optional[T]` describes a value that may be `None`; it does not make the key
-optional. Recursive dataclass and TypedDict structures share a 10-level nesting limit.
-The root generated object counts as a level, and exceeding the limit raises
-`ValueError`, including when recursion passes through `Optional`, `Union`, or
-collections. On Python 3.10, import `Required` and `NotRequired` from
+optional. Recursive dataclass, `TypedDict`, and Pydantic model structures share a
+10-level nesting limit. The root generated object counts as a level, and
+exceeding the limit raises `ValueError`, including when recursion passes
+through `Optional`, `Union`, or collections. On Python 3.10, import
+`Required` and `NotRequired` from
 `typing_extensions` if they are unavailable in `typing`; install it separately
 if needed.
 
@@ -181,6 +198,33 @@ command. Installing Faker does not change default generation; opt in with
 
 Faker-backed generation uses the supplied seed. Reproducibility is expected
 for the same model, seed, and Faker version.
+
+## Pydantic v2
+
+Install the `pydantic` extra to generate Pydantic v2 `BaseModel` instances:
+
+```python
+from pydantic import BaseModel, Field
+
+from smartmock import mock
+
+
+class User(BaseModel):
+    age: int = Field(ge=18, le=90)
+    email: str
+
+
+user = mock(User, seed=42)
+```
+
+Generated input is validated through Pydantic's public `model_validate` API.
+Pydantic defaults, default factories, nested models, supported aliases,
+numeric and length constraints, and a safe subset of regex patterns are
+handled. Unsupported constraint metadata or regex constructs raise an error
+instead of being silently ignored. Pydantic v1 is not supported. Regular
+dataclass and `TypedDict` generation does not require or import Pydantic.
+Pydantic annotations must also be supported by Pydantic's own schema
+generation; for example, Pydantic v2 does not support `bytearray` by default.
 
 ## Reproducible Data
 
@@ -234,7 +278,9 @@ Only one of `choices`, `default`, or `factory` can be specified.
 finite. One-sided bounds are supported. Fractional bounds for integer fields
 are rounded inward (`ceil(min)` and `floor(max)`); if no integer satisfies the
 range, generation raises `ValueError`. Length constraints apply to strings and
-supported collections. For sets and dictionaries with known finite element or
+supported collections, including `bytes` and `bytearray`. Pydantic's
+`ge`/`gt`/`le`/`lt`, `multiple_of`, and decimal precision constraints are
+handled through its own `Field` metadata. For sets and dictionaries with known finite element or
 key types (`bool`, `Literal`, or `Enum`), the generated size is capped by that
 cardinality; an impossible explicit `min_length` raises `ValueError`.
 
@@ -419,6 +465,8 @@ user = mock(User, seed=42)
 | `str` | Yes |
 | `bool` | Yes |
 | `bytes` | Yes |
+| `bytearray` | Yes |
+| `Any` | Yes; selects a generated scalar value |
 | `datetime.date` | Yes |
 | `datetime.datetime` | Yes |
 | `datetime.time` | Yes |
@@ -429,6 +477,7 @@ user = mock(User, seed=42)
 | `list[T]` | Yes |
 | `dict[K, V]` | Yes |
 | `set[T]` | Yes |
+| `frozenset[T]` | Yes |
 | `tuple[T, ...]` | Yes |
 | `tuple[T1, T2, ...]` | Yes |
 | `Union[T1, T2, ...]` / `T1 | T2` | Yes |
@@ -436,23 +485,28 @@ user = mock(User, seed=42)
 | `Annotated[T, ...]` | Yes |
 | `None` | Yes |
 | `TypedDict` | Yes; returns a regular `dict` |
+| Pydantic v2 `BaseModel` | Yes; install the `pydantic` extra |
 
 Unsupported or unresolved types raise errors rather than being silently converted.
 
 ## Limitations
 
-- `mock()` accepts dataclass and `TypedDict` classes.
+- `mock()` accepts dataclass and `TypedDict` classes, and Pydantic v2
+  `BaseModel` classes when Pydantic v2 is installed.
 - Collection types must specify their element types.
 - Dictionary keys and set elements must be hashable.
 - Sets and dictionaries require unique generated values or keys; if a finite
   cardinality is known, it limits their maximum generated size.
-- Recursive dataclass and `TypedDict` generation stops at 10 nested object
-  levels, counting the root.
+- Recursive dataclass, `TypedDict`, and Pydantic model generation stops at 10
+  nested object levels, counting the root.
 - Fixed-length tuples follow their type annotations.
 - `init=False` dataclass fields are left to the dataclass implementation and its `__post_init__` method.
 - Not every type from the Python typing system is supported.
 
 ## Development
+
+The `tests/` directory is for maintainers and CI; it is not included in the
+installed wheel or source distribution.
 
 Run the test suite:
 

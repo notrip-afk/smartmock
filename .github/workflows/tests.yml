@@ -31,7 +31,36 @@ jobs:
           python -m pip install -e ".[dev]"
 
       - name: Run tests
-        run: python -m pytest -v
+        run: |
+          python -m coverage run -m pytest -v
+          python -m coverage report
+
+  quality:
+    name: Lint, format, and type check
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install development dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Run Ruff
+        run: |
+          python -m ruff check smartmock tests
+          python -m ruff format --check smartmock tests
+
+      - name: Run Pyright
+        run: python -m pyright
 
   test-faker:
     name: Python 3.13 with Faker 40.69.0
@@ -53,6 +82,76 @@ jobs:
           python -m pip install -e ".[dev,faker]" "Faker==40.69.0"
 
       - name: Run tests with Faker
+        run: python -m pytest -v
+
+  test-pydantic:
+    name: Python 3.13 with latest Pydantic v2 and Faker
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,pydantic,faker]"
+
+      - name: Run tests with Pydantic
+        run: |
+          python -m coverage run --branch -m pytest -v
+          python -m coverage report --fail-under=75
+
+  test-pydantic-only:
+    name: Python 3.13 with Pydantic v2 without Faker
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Create isolated environment and install dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/smartmock-pydantic-only-venv"
+          "$RUNNER_TEMP/smartmock-pydantic-only-venv/bin/python" -m pip install -e ".[dev,pydantic]"
+          "$RUNNER_TEMP/smartmock-pydantic-only-venv/bin/python" -c "import importlib.util; assert importlib.util.find_spec('faker') is None"
+
+      - name: Run tests with Pydantic and without Faker
+        run: |
+          "$RUNNER_TEMP/smartmock-pydantic-only-venv/bin/python" -m pytest -v
+
+  test-pydantic-min:
+    name: Python 3.10 with Pydantic 2.0.0
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,pydantic]" "pydantic==2.0.0"
+
+      - name: Run tests with minimum Pydantic
         run: python -m pytest -v
 
   build:
@@ -118,6 +217,15 @@ jobs:
               names = wheel.namelist()
               verify_paths(names)
               assert "smartmock/__init__.py" in names
+              assert "smartmock/fields.py" in names
+              assert "smartmock/generator.py" in names
+              assert "smartmock/_pydantic.py" in names
+              assert "smartmock/_patterns.py" in names
+              assert "smartmock/strategies.py" in names
+              assert any(
+                  name.endswith(".dist-info/licenses/LICENSE")
+                  for name in names
+              )
               metadata_path = next(
                   name for name in names
                   if name.endswith(".dist-info/METADATA")
@@ -126,9 +234,13 @@ jobs:
                   wheel.read(metadata_path)
               )
               assert metadata["Name"] == "smartmock"
-              assert metadata["Version"] == "0.2.0"
+              assert metadata["Version"] == "0.3.0"
               assert metadata["Requires-Python"] == ">=3.10"
               assert "faker" in {
+                  extra.lower()
+                  for extra in metadata.get_all("Provides-Extra", [])
+              }
+              assert "pydantic" in {
                   extra.lower()
                   for extra in metadata.get_all("Provides-Extra", [])
               }
@@ -144,6 +256,26 @@ jobs:
                   name.endswith("/smartmock/__init__.py")
                   for name in names
               )
+              assert any(
+                  name.endswith("/smartmock/fields.py")
+                  for name in names
+              )
+              assert any(
+                  name.endswith("/smartmock/generator.py")
+                  for name in names
+              )
+              assert any(
+                  name.endswith("/smartmock/_pydantic.py")
+                  for name in names
+              )
+              assert any(
+                  name.endswith("/smartmock/_patterns.py")
+                  for name in names
+              )
+              assert any(
+                  name.endswith("/smartmock/strategies.py")
+                  for name in names
+              )
               metadata_member = next(
                   member for member in members
                   if member.name.endswith("/PKG-INFO")
@@ -152,9 +284,13 @@ jobs:
                   sdist.extractfile(metadata_member).read()
               )
               assert metadata["Name"] == "smartmock"
-              assert metadata["Version"] == "0.2.0"
+              assert metadata["Version"] == "0.3.0"
               assert metadata["Requires-Python"] == ">=3.10"
               assert "faker" in {
+                  extra.lower()
+                  for extra in metadata.get_all("Provides-Extra", [])
+              }
+              assert "pydantic" in {
                   extra.lower()
                   for extra in metadata.get_all("Provides-Extra", [])
               }
@@ -162,3 +298,64 @@ jobs:
 
       - name: Check distribution metadata
         run: python -m twine check "$DIST_DIR"/*
+
+      - name: Install wheel and smoke-test outside the repository
+        run: |
+          WHEEL="$(find "$DIST_DIR" -maxdepth 1 -type f -name 'smartmock-0.3.0-*.whl' -print -quit)"
+          test -n "$WHEEL"
+          case "$WHEEL" in
+            "$DIST_DIR"/*) ;;
+            *) echo "Wheel was not selected from DIST_DIR: $WHEEL"; exit 1 ;;
+          esac
+          VENV_DIR="$RUNNER_TEMP/smartmock-wheel-venv"
+          python -m venv "$VENV_DIR"
+          "$VENV_DIR/bin/python" -m pip install "$WHEEL"
+          "$VENV_DIR/bin/python" -m pip install "pydantic>=2.0,<3.0"
+          cd "$RUNNER_TEMP"
+          "$VENV_DIR/bin/python" - <<'PY'
+          import importlib.util
+          import os
+          import site
+          from dataclasses import dataclass
+          from pathlib import Path
+
+          assert importlib.util.find_spec("faker") is None
+
+          from pydantic import BaseModel, Field as PydanticField
+
+          import smartmock
+          import smartmock._pydantic as pydantic_integration
+          from smartmock import Field, mock
+
+          repository = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+          working_directory = Path.cwd().resolve()
+          assert working_directory != repository
+          assert repository not in working_directory.parents
+
+          site_packages = tuple(
+              Path(path).resolve() for path in site.getsitepackages()
+          )
+          for module in (smartmock, pydantic_integration):
+              module_path = Path(module.__file__).resolve()
+              assert any(
+                  site_package in module_path.parents
+                  for site_package in site_packages
+              )
+              assert repository not in module_path.parents
+
+          @dataclass
+          class DataclassSmoke:
+              age: int = Field(min=23, max=23)
+
+          class PydanticSmoke(BaseModel):
+              age: int = PydanticField(ge=18, le=90)
+
+          dataclass_value = mock(DataclassSmoke, seed=42)
+          assert dataclass_value.age == 23
+
+          pydantic_value = mock(PydanticSmoke, seed=42)
+          assert isinstance(pydantic_value, PydanticSmoke)
+          assert 18 <= pydantic_value.age <= 90
+          assert pydantic_integration.is_pydantic_model(PydanticSmoke)
+          print("Installed wheel smoke test passed")
+          PY

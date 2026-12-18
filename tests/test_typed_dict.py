@@ -12,7 +12,6 @@ import pytest
 from smartmock import Field, StrategyResolver, mock
 from smartmock.strategies import Strategy
 
-
 Required = getattr(typing, "Required", None)
 NotRequired = getattr(typing, "NotRequired", None)
 
@@ -119,10 +118,7 @@ class FixedRandomRng(random.Random):
         return super().getrandbits(k)
 
     def choice(self, sequence):
-        if (
-            self.selected_type in sequence
-            and all(isinstance(item, type) for item in sequence)
-        ):
+        if self.selected_type in sequence and all(isinstance(item, type) for item in sequence):
             return self.selected_type
 
         return super().choice(sequence)

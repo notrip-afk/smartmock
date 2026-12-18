@@ -82,10 +82,7 @@ class ControlledUnionRng(random.Random):
         return 0.99
 
     def choice(self, sequence):
-        if (
-            self.selected_type in sequence
-            and all(isinstance(item, type) for item in sequence)
-        ):
+        if self.selected_type in sequence and all(isinstance(item, type) for item in sequence):
             return self.selected_type
 
         return super().choice(sequence)
@@ -96,10 +93,7 @@ def test_real_faker_providers_return_strings_for_all_supported_fields():
 
     result = mock(FakerProvidersModel, seed=42, use_faker=True)
 
-    assert all(
-        isinstance(getattr(result, item.name), str)
-        for item in fields(FakerProvidersModel)
-    )
+    assert all(isinstance(getattr(result, item.name), str) for item in fields(FakerProvidersModel))
 
 
 def test_faker_reproducibility_isolated_across_seeded_calls(monkeypatch):
@@ -163,10 +157,7 @@ def test_union_of_dataclasses_uses_faker_for_each_controlled_branch(
     )
 
     assert type(result.value) is selected_type
-    assert all(
-        isinstance(getattr(result.value, item.name), str)
-        for item in fields(selected_type)
-    )
+    assert all(isinstance(getattr(result.value, item.name), str) for item in fields(selected_type))
 
 
 def test_nested_faker_generation_preserves_seed_at_every_level():

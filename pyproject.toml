@@ -5,8 +5,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "smartmock"
-version = "0.2.0"
-description = "Type-annotated test data generation for dataclasses and TypedDict, with constraints, strategies, and optional Faker"
+version = "0.3.0"
+description = "Type-annotated test data generation for dataclasses, TypedDict, and Pydantic v2, with constraints and strategies"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -37,10 +37,16 @@ dev = [
     "pytest>=8.0",
     "build>=1.2",
     "twine>=5.0",
+    "coverage>=7.0",
+    "ruff>=0.5",
+    "pyright>=1.1",
     "typing_extensions>=4.0; python_version < '3.11'",
 ]
 faker = [
     "Faker>=20.0",
+]
+pydantic = [
+    "pydantic>=2.0,<3.0",
 ]
 
 [project.urls]
@@ -54,3 +60,21 @@ packages = ["smartmock"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+
+[tool.coverage.run]
+branch = true
+source = ["smartmock"]
+
+[tool.coverage.report]
+show_missing = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.pyright]
+pythonVersion = "3.10"
+include = ["smartmock"]

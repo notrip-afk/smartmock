@@ -1,6 +1,4 @@
 import random
-
-from smartmock import StrategyResolver
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import Enum
@@ -8,7 +6,8 @@ from uuid import UUID
 
 import pytest
 
-from smartmock import Field, mock
+from smartmock import Field, StrategyResolver, mock
+from smartmock.strategies import Strategy
 
 
 @dataclass
@@ -48,6 +47,7 @@ def test_mock_rejects_non_dataclass():
     with pytest.raises(TypeError):
         mock(dict)
 
+
 def test_name_strategy_requires_string_type():
     @dataclass
     class Model:
@@ -56,6 +56,7 @@ def test_name_strategy_requires_string_type():
     result = mock(Model, seed=42)
 
     assert isinstance(result.name, int)
+
 
 def test_age_strategy_requires_integer_type():
     @dataclass
@@ -75,9 +76,6 @@ def test_email_strategy_is_used_for_string():
     result = mock(Model, seed=42)
 
     assert "@" in result.email
-
-
-from smartmock.strategies import Strategy
 
 
 class PhoneStrategy(Strategy):
@@ -241,10 +239,7 @@ def test_missing_strategy_raises_value_error():
     with pytest.raises(ValueError) as error:
         mock(Model, seed=42)
 
-    assert str(error.value) == (
-        "No strategy found for field 'value' "
-        "with type <class 'complex'>"
-    )
+    assert str(error.value) == ("No strategy found for field 'value' with type <class 'complex'>")
 
 
 def test_smartmock_public_imports_and_all():
@@ -415,10 +410,7 @@ def test_custom_enum_and_uuid_strategies_support_nested_optional_and_union():
             return 0.99
 
         def choice(self, sequence):
-            if (
-                self.selected_type in sequence
-                and all(isinstance(item, type) for item in sequence)
-            ):
+            if self.selected_type in sequence and all(isinstance(item, type) for item in sequence):
                 return self.selected_type
             return super().choice(sequence)
 

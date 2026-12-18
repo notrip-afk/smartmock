@@ -1,10 +1,8 @@
-
 from copy import deepcopy
 from dataclasses import MISSING, field
 from math import isfinite
 from numbers import Rational, Real
 from typing import Any, Callable, Iterable
-
 
 _METADATA_KEY = "smartmock"
 
@@ -45,14 +43,8 @@ def Field(
             if value < 0:
                 raise ValueError(f"{name} cannot be negative")
 
-    if (
-        min_length is not None
-        and max_length is not None
-        and min_length > max_length
-    ):
-        raise ValueError(
-            "min_length cannot be greater than max_length"
-        )
+    if min_length is not None and max_length is not None and min_length > max_length:
+        raise ValueError("min_length cannot be greater than max_length")
 
     custom_options = sum(
         (
@@ -63,9 +55,7 @@ def Field(
     )
 
     if custom_options > 1:
-        raise ValueError(
-            "Only one of default, factory or choices can be specified"
-        )
+        raise ValueError("Only one of default, factory or choices can be specified")
 
     if factory is not None and not callable(factory):
         raise TypeError("factory must be callable")

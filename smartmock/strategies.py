@@ -1,13 +1,10 @@
-
 import random
 import string
 import uuid
-
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from importlib import import_module
 from typing import Any
-
 
 _DATE_RANGE_DAYS = 10_000
 _SECONDS_PER_DAY = 24 * 60 * 60
@@ -66,17 +63,43 @@ class BytesStrategy(Strategy):
         return rng.randbytes(10)
 
 
+class BytearrayStrategy(Strategy):
+    def generate(self, rng=None) -> bytearray:
+        rng = get_rng(rng)
+        return bytearray(rng.randbytes(10))
+
+
+class AnyStrategy(Strategy):
+    def generate(self, rng=None) -> Any:
+        rng = get_rng(rng)
+        value_type = rng.choice((type(None), bool, int, float, str, bytes))
+        if value_type is type(None):
+            return None
+        return StrategyResolver.resolve("value", value_type).generate(rng)
+
+
 class NameStrategy(Strategy):
     def generate(self, rng=None) -> str:
         rng = get_rng(rng)
 
         first_names = [
-            "Alex", "John", "Emma", "Sophia",
-            "Michael", "Oliver", "Anna", "James",
+            "Alex",
+            "John",
+            "Emma",
+            "Sophia",
+            "Michael",
+            "Oliver",
+            "Anna",
+            "James",
         ]
         last_names = [
-            "Smith", "Johnson", "Brown", "Taylor",
-            "Wilson", "Anderson", "Thomas",
+            "Smith",
+            "Johnson",
+            "Brown",
+            "Taylor",
+            "Wilson",
+            "Anderson",
+            "Thomas",
         ]
 
         return f"{rng.choice(first_names)} {rng.choice(last_names)}"
@@ -87,9 +110,7 @@ class EmailStrategy(Strategy):
         rng = get_rng(rng)
 
         domains = ["example.com", "test.com", "mail.com"]
-        username = "".join(
-            rng.choices(string.ascii_lowercase + string.digits, k=8)
-        )
+        username = "".join(rng.choices(string.ascii_lowercase + string.digits, k=8))
 
         return f"{username}@{rng.choice(domains)}"
 
@@ -131,10 +152,12 @@ class IDStrategy(Strategy):
 class UUIDStrategy(Strategy):
     def generate(self, rng=None) -> str:
         rng = get_rng(rng)
-        return str(uuid.UUID(
-            int=rng.getrandbits(128),
-            version=4,
-        ))
+        return str(
+            uuid.UUID(
+                int=rng.getrandbits(128),
+                version=4,
+            )
+        )
 
 
 class DateStrategy(Strategy):
@@ -149,9 +172,7 @@ class DateTimeStrategy(Strategy):
         rng = get_rng(rng)
         start = datetime(2000, 1, 1)
         max_seconds = (_DATE_RANGE_DAYS + 1) * _SECONDS_PER_DAY - 1
-        return start + timedelta(
-            seconds=rng.randint(0, max_seconds)
-        )
+        return start + timedelta(seconds=rng.randint(0, max_seconds))
 
 
 class TimeStrategy(Strategy):
@@ -196,6 +217,8 @@ class StrategyResolver:
         str: StrStrategy,
         bool: BoolStrategy,
         bytes: BytesStrategy,
+        bytearray: BytearrayStrategy,
+        Any: AnyStrategy,
         date: DateStrategy,
         datetime: DateTimeStrategy,
         time: TimeStrategy,
@@ -230,9 +253,7 @@ class StrategyResolver:
             or not issubclass(strategy_class, Strategy)
             or strategy_class is Strategy
         ):
-            raise TypeError(
-                "strategy_class must be a subclass of Strategy"
-            )
+            raise TypeError("strategy_class must be a subclass of Strategy")
 
         if field_name is not None:
             if not isinstance(field_name, str):
@@ -265,15 +286,9 @@ class StrategyResolver:
 
             key = (field_name.lower(), field_type)
 
-            return (
-                cls.CUSTOM_FIELD_STRATEGIES.pop(key, None)
-                is not None
-            )
+            return cls.CUSTOM_FIELD_STRATEGIES.pop(key, None) is not None
 
-        return (
-            cls.CUSTOM_TYPE_STRATEGIES.pop(field_type, None)
-            is not None
-        )
+        return cls.CUSTOM_TYPE_STRATEGIES.pop(field_type, None) is not None
 
     @classmethod
     def _resolve_custom_strategy(
@@ -282,9 +297,7 @@ class StrategyResolver:
         field_type: type,
     ) -> Strategy | None:
         normalized_name = field_name.lower()
-        custom_field_strategy = cls.CUSTOM_FIELD_STRATEGIES.get(
-            (normalized_name, field_type)
-        )
+        custom_field_strategy = cls.CUSTOM_FIELD_STRATEGIES.get((normalized_name, field_type))
         if custom_field_strategy is not None:
             return custom_field_strategy()
 
@@ -310,9 +323,7 @@ class StrategyResolver:
         normalized_name = field_name.lower()
 
         # 1. Custom strategy for a specific field.
-        custom_field_strategy = cls.CUSTOM_FIELD_STRATEGIES.get(
-            (normalized_name, field_type)
-        )
+        custom_field_strategy = cls.CUSTOM_FIELD_STRATEGIES.get((normalized_name, field_type))
 
         if custom_field_strategy is not None:
             return custom_field_strategy()
@@ -324,9 +335,7 @@ class StrategyResolver:
         )
 
         if faker_provider is not None:
-            custom_type_strategy = cls.CUSTOM_TYPE_STRATEGIES.get(
-                field_type
-            )
+            custom_type_strategy = cls.CUSTOM_TYPE_STRATEGIES.get(field_type)
 
             if custom_type_strategy is not None:
                 return custom_type_strategy()
@@ -343,9 +352,7 @@ class StrategyResolver:
                 return strategy_class()
 
         # 3. Custom strategy for the entire type.
-        custom_type_strategy = cls.CUSTOM_TYPE_STRATEGIES.get(
-            field_type
-        )
+        custom_type_strategy = cls.CUSTOM_TYPE_STRATEGIES.get(field_type)
 
         if custom_type_strategy is not None:
             return custom_type_strategy()
@@ -354,9 +361,6 @@ class StrategyResolver:
         strategy_class = cls.TYPE_STRATEGIES.get(field_type)
 
         if strategy_class is None:
-            raise ValueError(
-                f"No strategy found for field '{field_name}' "
-                f"with type {field_type!r}"
-            )
+            raise ValueError(f"No strategy found for field '{field_name}' with type {field_type!r}")
 
         return strategy_class()

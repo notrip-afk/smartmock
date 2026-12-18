@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import math
+import random
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from enum import Enum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, Optional, Union
 from uuid import UUID
 
 import pytest
@@ -14,10 +15,10 @@ import pytest
 from smartmock import Field, StrategyResolver, mock
 from smartmock.generator import _finite_cardinality, generate_value
 
-
 # ==========================================
 # Test models
 # ==========================================
+
 
 class Role(Enum):
     ADMIN = "admin"
@@ -99,9 +100,7 @@ class CustomUser:
     role: str = Field(choices=["admin", "user", "guest"])
     country: str = Field(default="Germany")
     token: str = Field(factory=lambda: "custom-token")
-    settings: dict = Field(
-        default={"theme": "dark"}
-    )
+    settings: dict = Field(default={"theme": "dark"})
 
 
 @dataclass
@@ -134,6 +133,7 @@ class UnhashableDictModel:
 # Forward reference models
 # ==========================================
 
+
 @dataclass
 class ForwardReferenceModel:
     address: LaterAddress
@@ -149,6 +149,7 @@ class LaterAddress:
 # ==========================================
 # Basic generation tests
 # ==========================================
+
 
 def test_mock_creates_dataclass():
     user = mock(User)
@@ -192,6 +193,7 @@ def test_mock_rejects_non_dataclass():
 # ==========================================
 # Seed tests
 # ==========================================
+
 
 def test_same_seed_produces_same_data():
     user1 = mock(User, seed=42)
@@ -272,6 +274,7 @@ def test_seed_works_with_collections():
 # ==========================================
 # Field constraints tests
 # ==========================================
+
 
 def test_field_numeric_constraints():
     user = mock(ConfiguredUser, seed=42)
@@ -365,10 +368,7 @@ def test_float_generation_handles_large_finite_ranges():
 
     values = [mock(Model, seed=seed).value for seed in range(10)]
 
-    assert all(
-        math.isfinite(value) and -1e308 <= value <= 1e308
-        for value in values
-    )
+    assert all(math.isfinite(value) and -1e308 <= value <= 1e308 for value in values)
 
 
 def test_float_bounds_round_inward_around_large_integers():
@@ -430,9 +430,7 @@ def test_float_constraints_at_finite_representable_limits():
     values = [mock(Model, seed=seed).value for seed in range(10)]
 
     assert all(
-        math.isfinite(value)
-        and -largest_float <= value <= largest_float
-        for value in values
+        math.isfinite(value) and -largest_float <= value <= largest_float for value in values
     )
 
 
@@ -587,6 +585,7 @@ def test_field_rejects_invalid_length():
 # Field custom values tests
 # ==========================================
 
+
 def test_field_choices():
     user = mock(CustomUser, seed=42)
 
@@ -615,10 +614,7 @@ def test_mutable_field_choice_is_copied_between_calls():
     assert first.value["nested"] is not second.value["nested"]
     assert first.value["nested"][0] is not second.value["nested"][0]
     assert first.value["groups"] is not second.value["groups"]
-    assert (
-        first.value["groups"]["first"]["tags"]
-        is not second.value["groups"]["first"]["tags"]
-    )
+    assert first.value["groups"]["first"]["tags"] is not second.value["groups"]["first"]["tags"]
 
     first.value["nested"][0].append(8)
     first.value["groups"]["first"]["tags"].add("changed")
@@ -640,15 +636,10 @@ def test_mutable_field_choices_are_independent_in_batch_and_seeded():
     results = mock(Model, count=6, seed=42)
     repeated = mock(Model, count=6, seed=42)
 
-    assert [item.value for item in results] == [
-        item.value for item in repeated
-    ]
+    assert [item.value for item in results] == [item.value for item in repeated]
     assert len({id(item.value) for item in results}) == len(results)
     assert len({id(item.value["nested"]) for item in results}) == len(results)
-    assert len({
-        id(item.value["nested"][0])
-        for item in results
-    }) == len(results)
+    assert len({id(item.value["nested"][0]) for item in results}) == len(results)
     assert len({id(item.value) for item in repeated}) == len(repeated)
 
     results[0].value["nested"][0].append(99)
@@ -730,6 +721,7 @@ def test_field_rejects_non_callable_factory():
 # Safe set and dict generation tests
 # ==========================================
 
+
 def test_set_generates_exact_requested_length():
     @dataclass
     class Model:
@@ -804,9 +796,7 @@ def test_finite_cardinality_for_safe_literals_and_enum():
         USER = "user"
 
     assert _finite_cardinality(Literal[1, 2]) == 2
-    assert _finite_cardinality(
-        Literal[1, 2] | Literal[2, 3]
-    ) == 3
+    assert _finite_cardinality(Literal[1, 2] | Literal[2, 3]) == 3
     assert _finite_cardinality(Literal[True, False]) == 2
     assert _finite_cardinality(bool | None) == 3
     assert _finite_cardinality(AliasedRole) == 2
@@ -918,6 +908,7 @@ def test_dict_rejects_unhashable_keys():
 # Postponed annotations tests
 # ==========================================
 
+
 def test_future_annotations_are_resolved():
     user = mock(User, seed=42)
 
@@ -940,10 +931,7 @@ def test_forward_references_inside_collections():
 
     assert isinstance(result.addresses, list)
     assert len(result.addresses) >= 1
-    assert all(
-        isinstance(address, LaterAddress)
-        for address in result.addresses
-    )
+    assert all(isinstance(address, LaterAddress) for address in result.addresses)
 
 
 def test_forward_reference_seed_reproducibility():
@@ -956,6 +944,7 @@ def test_forward_reference_seed_reproducibility():
 # ==========================================
 # Annotated tests
 # ==========================================
+
 
 def test_annotated_numeric_constraints():
     result = mock(AnnotatedModel, seed=42)
@@ -1002,9 +991,6 @@ def test_init_false_field_is_not_passed_to_constructor():
 
     assert isinstance(result.name, str)
     assert result.internal_id == 100
-
-
-from typing import Optional, Union
 
 
 def test_union_with_multiple_types():
@@ -1055,10 +1041,7 @@ def test_union_inside_list():
     result = mock(Model, seed=42)
 
     assert result.values
-    assert all(
-        type(value) in (int, str)
-        for value in result.values
-    )
+    assert all(type(value) in (int, str) for value in result.values)
 
 
 def test_union_seed_reproducibility():
@@ -1077,10 +1060,7 @@ def test_optional_union_preserves_none_probability():
     class Model:
         value: int | str | None
 
-    none_count = sum(
-        mock(Model, seed=seed).value is None
-        for seed in range(1000)
-    )
+    none_count = sum(mock(Model, seed=seed).value is None for seed in range(1000))
 
     assert 100 <= none_count <= 300
 
@@ -1146,6 +1126,21 @@ def test_field_rejects_length_constraints_for_integer():
         mock(Model)
 
 
+@pytest.mark.parametrize(
+    ("field_type", "config"),
+    [
+        (float, {"min_length": 1}),
+        (date, {"min": 1}),
+        (Role, {"ge": 0}),
+        (complex, {"min": 1}),
+        (bool, {"min": 0}),
+    ],
+)
+def test_field_rejects_constraints_unsupported_by_the_type(field_type, config):
+    with pytest.raises(TypeError):
+        generate_value("value", field_type, random.Random(42), config)
+
+
 def test_field_accepts_numeric_constraints_for_integer():
     @dataclass
     class Model:
@@ -1207,6 +1202,43 @@ def test_bytes_generation_is_seed_reproducible():
     assert result1 == result2
 
 
+def test_any_bytearray_and_frozenset_generation_is_seeded_and_constrained():
+    @dataclass
+    class Model:
+        value: Any
+        payload: bytearray
+        fixed_payload: bytearray = Field(min_length=3, max_length=3)
+        fixed_binary: bytes = Field(min_length=2, max_length=2)
+        tags: frozenset[Literal["red", "blue", "green"]] = Field(
+            min_length=2,
+            max_length=2,
+        )
+        words: frozenset[str] = Field(min_length=2, max_length=2)
+
+    first = mock(Model, seed=42)
+    repeated = mock(Model, seed=42)
+
+    assert first == repeated
+    assert first.value is None or type(first.value) in (
+        bool,
+        int,
+        float,
+        str,
+        bytes,
+    )
+    assert isinstance(first.payload, bytearray)
+    assert len(first.payload) == 10
+    assert isinstance(first.fixed_payload, bytearray)
+    assert len(first.fixed_payload) == 3
+    assert isinstance(first.fixed_binary, bytes)
+    assert len(first.fixed_binary) == 2
+    assert isinstance(first.tags, frozenset)
+    assert len(first.tags) == 2
+    assert first.tags <= {"red", "blue", "green"}
+    assert isinstance(first.words, frozenset)
+    assert len(first.words) == 2
+
+
 def test_explicit_none_generation():
     @dataclass
     class Model:
@@ -1247,10 +1279,7 @@ def test_typing_optional_generates_none_or_inner_type():
     class Model:
         value: Optional[int]
 
-    values = [
-        mock(Model, seed=seed).value
-        for seed in range(100)
-    ]
+    values = [mock(Model, seed=seed).value for seed in range(100)]
 
     assert any(value is None for value in values)
     assert any(type(value) is int for value in values)
@@ -1262,10 +1291,7 @@ def test_nested_union_generates_a_member_type():
     class Model:
         value: Union[int, Union[str, float]]
 
-    values = [
-        mock(Model, seed=seed).value
-        for seed in range(100)
-    ]
+    values = [mock(Model, seed=seed).value for seed in range(100)]
 
     assert all(type(value) in (int, str, float) for value in values)
 
@@ -1282,20 +1308,11 @@ def test_annotated_optional_and_field_override():
             Field(min=10, max=10),
         ] = Field(min=40, max=40)
 
-    results = [
-        mock(Model, seed=seed)
-        for seed in range(100)
-    ]
+    results = [mock(Model, seed=seed) for seed in range(100)]
 
+    assert all(result.annotated_value is None or result.annotated_value == 10 for result in results)
     assert all(
-        result.annotated_value is None
-        or result.annotated_value == 10
-        for result in results
-    )
-    assert all(
-        result.overridden_value is None
-        or result.overridden_value == 40
-        for result in results
+        result.overridden_value is None or result.overridden_value == 40 for result in results
     )
     assert any(result.annotated_value == 10 for result in results)
     assert any(result.overridden_value == 40 for result in results)
@@ -1313,23 +1330,13 @@ def test_numeric_and_length_constraints_apply_to_union_members():
             max_length=4,
         )
 
-    results = [
-        mock(Model, seed=seed)
-        for seed in range(100)
-    ]
+    results = [mock(Model, seed=seed) for seed in range(100)]
 
     assert all(
-        result.number is None
-        or (
-            type(result.number) in (int, float)
-            and result.number == 7
-        )
+        result.number is None or (type(result.number) in (int, float) and result.number == 7)
         for result in results
     )
-    assert all(
-        result.sized is None or len(result.sized) == 4
-        for result in results
-    )
+    assert all(result.sized is None or len(result.sized) == 4 for result in results)
 
 
 def test_fractional_numeric_constraint_is_compatible_with_numeric_union():
@@ -1368,10 +1375,7 @@ def test_optional_temporal_types_generate_none_or_expected_type():
         event_date: Optional[date]
         starts_at: Optional[time]
 
-    results = [
-        mock(Model, seed=seed)
-        for seed in range(40)
-    ]
+    results = [mock(Model, seed=seed) for seed in range(40)]
 
     for attribute, expected_type in (
         ("created_at", datetime),
@@ -1379,10 +1383,7 @@ def test_optional_temporal_types_generate_none_or_expected_type():
         ("starts_at", time),
     ):
         values = [getattr(result, attribute) for result in results]
-        assert all(
-            value is None or type(value) is expected_type
-            for value in values
-        )
+        assert all(value is None or type(value) is expected_type for value in values)
         assert any(value is not None for value in values)
 
 
@@ -1453,12 +1454,10 @@ def test_temporal_strategy_date_and_datetime_boundaries():
         5,
         19,
     )
-    assert datetime_strategy.generate(
-        BoundaryRng(maximum=False)
-    ) == datetime(2000, 1, 1)
-    assert datetime_strategy.generate(
-        BoundaryRng(maximum=True)
-    ) == datetime(2027, 5, 19, 23, 59, 59)
+    assert datetime_strategy.generate(BoundaryRng(maximum=False)) == datetime(2000, 1, 1)
+    assert datetime_strategy.generate(BoundaryRng(maximum=True)) == datetime(
+        2027, 5, 19, 23, 59, 59
+    )
 
 
 def test_datetime_strategy_has_second_precision():
@@ -1558,9 +1557,7 @@ def test_decimal_strategy_generates_exact_signed_values(
     expected,
 ):
     strategy = StrategyResolver.resolve("amount", Decimal)
-    result = strategy.generate(
-        FixedDecimalRng(sign, coefficient, scale)
-    )
+    result = strategy.generate(FixedDecimalRng(sign, coefficient, scale))
 
     assert type(result) is Decimal
     assert result == Decimal(expected)
@@ -1584,9 +1581,7 @@ def test_decimal_strategy_constructs_decimal_from_string(monkeypatch):
         decimal_from_string,
     )
 
-    result = StrategyResolver.resolve("amount", Decimal).generate(
-        FixedDecimalRng(1, 12_345, 2)
-    )
+    result = StrategyResolver.resolve("amount", Decimal).generate(FixedDecimalRng(1, 12_345, 2))
 
     assert result == original_decimal("123.45")
     assert constructor_arguments == ["12345e-2"]
@@ -1661,9 +1656,7 @@ def test_decimal_field_default_factory_and_choices():
             ]
         )
         defaulted: Decimal = Field(default=Decimal("5.60"))
-        created: Decimal = Field(
-            factory=lambda: Decimal("7.80")
-        )
+        created: Decimal = Field(factory=lambda: Decimal("7.80"))
 
     result = mock(Model, seed=42)
 
@@ -1709,6 +1702,7 @@ def _simulate_missing_faker(monkeypatch):
 
 def test_smartmock_import_does_not_require_faker(monkeypatch):
     import importlib
+
     import smartmock
 
     _simulate_missing_faker(monkeypatch)
